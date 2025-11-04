@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { api } from "@/lib/api";
 
 interface UploadedFile {
   id: string;
@@ -12,6 +13,7 @@ interface UploadedFile {
   type: string;
   status: "uploading" | "uploaded" | "processing" | "completed" | "error";
   progress: number;
+  documentId?: string;
 }
 
 export const FileUpload = () => {
@@ -39,22 +41,25 @@ export const FileUpload = () => {
     }
   }, []);
 
-  const handleFiles = (fileList: FileList) => {
-    const newFiles: UploadedFile[] = Array.from(fileList).map(file => ({
+  const handleFiles = async (fileList: FileList) => {
+    const filesArray = Array.from(fileList);
+    const newFiles: UploadedFile[] = filesArray.map(file => ({
       id: Math.random().toString(36).substr(2, 9),
       name: file.name,
       size: file.size,
       type: file.type,
-      status: "uploading",
+      status: "uploading" as const,
       progress: 0,
     }));
 
     setFiles(prev => [...prev, ...newFiles]);
 
-    // Simulate file upload and processing
-    newFiles.forEach(file => {
-      simulateUpload(file.id);
-    });
+    // Upload files to backend
+    for (let i = 0; i < filesArray.length; i++) {
+      const file = filesArray[i];
+      const uploadedFile = newFiles[i];
+      await uploadFile(file, uploadedFile.id);
+    }
 
     toast({
       title: "Files added",
@@ -62,23 +67,66 @@ export const FileUpload = () => {
     });
   };
 
-  const simulateUpload = (fileId: string) => {
-    const interval = setInterval(() => {
-      setFiles(prev => prev.map(file => {
-        if (file.id === fileId) {
-          if (file.progress < 100) {
-            return { ...file, progress: file.progress + 10 };
-          } else if (file.status === "uploading") {
-            return { ...file, status: "processing" };
-          } else if (file.status === "processing") {
-            return { ...file, status: "completed" };
-          }
-        }
-        return file;
-      }));
-    }, 500);
+  const uploadFile = async (file: File, fileId: string) => {
+    try {
+      // Update status to uploading with progress
+      setFiles(prev => prev.map(f => 
+        f.id === fileId ? { ...f, status: "uploading" as const, progress: 20 } : f
+      ));
 
-    setTimeout(() => clearInterval(interval), 6000);
+      // Call backend API to upload file
+      const response = await api.uploadFile(file);
+
+      if (response.success && response.data) {
+        // Update status to processing
+        setFiles(prev => prev.map(f => 
+          f.id === fileId 
+            ? { ...f, status: "processing" as const, progress: 50, documentId: response.data?.documentId }
+            : f
+        ));
+
+        // Simulate processing delay
+        await new Promise(resolve => setTimeout(resolve, 2000));
+
+        // Update status to completed
+        setFiles(prev => prev.map(f => 
+          f.id === fileId 
+            ? { ...f, status: "completed" as const, progress: 100 }
+            : f
+        ));
+
+        toast({
+          title: "Upload successful",
+          description: `${file.name} processed successfully.`,
+        });
+      } else {
+        // Update status to error
+        setFiles(prev => prev.map(f => 
+          f.id === fileId 
+            ? { ...f, status: "error" as const }
+            : f
+        ));
+
+        toast({
+          title: "Upload failed",
+          description: response.error || `Failed to upload ${file.name}`,
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
+      // Update status to error
+      setFiles(prev => prev.map(f => 
+        f.id === fileId 
+          ? { ...f, status: "error" as const }
+          : f
+      ));
+
+      toast({
+        title: "Upload failed",
+        description: `Error uploading ${file.name}`,
+        variant: "destructive",
+      });
+    }
   };
 
   const removeFile = (fileId: string) => {

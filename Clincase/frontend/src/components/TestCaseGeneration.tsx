@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Play, Download, Eye, Settings, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/hooks/use-toast";
+import { api } from "@/lib/api";
 
 interface TestCase {
   id: string;
@@ -27,14 +28,28 @@ export const TestCaseGeneration = () => {
   const [generateDatasets, setGenerateDatasets] = useState(true);
   const [includeTraceability, setIncludeTraceability] = useState(true);
   const [generatedTestCases, setGeneratedTestCases] = useState<TestCase[]>([]);
+  const [documents, setDocuments] = useState<Array<{ id: string; filename: string }>>([]);
+  const [loadingDocuments, setLoadingDocuments] = useState(false);
   const { toast } = useToast();
 
-  const mockDocuments = [
-    "FDA_Requirements_v2.pdf",
-    "IEC_62304_Specs.docx",
-    "ISO_13485_Guidelines.xml",
-    "User_Requirements_v1.2.md",
-  ];
+  // Load documents from backend
+  useEffect(() => {
+    loadDocuments();
+  }, []);
+
+  const loadDocuments = async () => {
+    setLoadingDocuments(true);
+    try {
+      const response = await api.getDocuments();
+      if (response.success && response.data) {
+        setDocuments(response.data);
+      }
+    } catch (error) {
+      console.error("Error loading documents:", error);
+    } finally {
+      setLoadingDocuments(false);
+    }
+  };
 
   const handleGenerateTestCases = async () => {
     if (!requirements.trim() && !selectedDocument) {
@@ -48,79 +63,37 @@ export const TestCaseGeneration = () => {
 
     setIsGenerating(true);
 
-    // Simulate AI processing
-    setTimeout(() => {
-      const mockTestCases: TestCase[] = [
-        {
-          id: "TC001",
-          title: "User Authentication Validation",
-          description: "Verify that the system properly authenticates healthcare users according to FDA guidelines",
-          category: "Security",
-          priority: "High",
-          compliance: ["FDA 21 CFR Part 820", "ISO 27001"],
-          steps: [
-            "Navigate to login page",
-            "Enter valid credentials",
-            "Verify successful authentication",
-            "Check audit trail logging"
-          ],
-          expectedResults: [
-            "User is authenticated successfully",
-            "Session is established with proper timeout",
-            "Authentication event is logged",
-            "User role permissions are applied"
-          ]
-        },
-        {
-          id: "TC002",
-          title: "Patient Data Privacy Compliance",
-          description: "Ensure patient data handling meets GDPR and HIPAA requirements",
-          category: "Privacy",
-          priority: "High",
-          compliance: ["GDPR", "HIPAA", "ISO 13485"],
-          steps: [
-            "Access patient data module",
-            "Attempt to view restricted information",
-            "Verify access controls",
-            "Test data encryption"
-          ],
-          expectedResults: [
-            "Only authorized users can access data",
-            "Data is encrypted in transit and at rest",
-            "Access attempts are logged",
-            "Privacy controls are enforced"
-          ]
-        },
-        {
-          id: "TC003",
-          title: "Medical Device Integration Safety",
-          description: "Validate safe integration with medical devices per IEC 62304 standards",
-          category: "Integration",
-          priority: "Medium",
-          compliance: ["IEC 62304", "ISO 14155"],
-          steps: [
-            "Connect to medical device",
-            "Initiate data transfer",
-            "Verify data integrity",
-            "Test error handling"
-          ],
-          expectedResults: [
-            "Device connects successfully",
-            "Data transfer is secure and accurate",
-            "Error conditions are handled gracefully",
-            "Safety alarms function correctly"
-          ]
-        }
-      ];
+    try {
+      // Call backend API to generate test cases
+      const response = await api.generateTestCases(
+        selectedDocument || undefined,
+        requirements.trim() || undefined,
+        generateDatasets,
+        includeTraceability
+      );
 
-      setGeneratedTestCases(mockTestCases);
-      setIsGenerating(false);
-      
+      if (response.success && response.data) {
+        setGeneratedTestCases(response.data);
+        toast({
+          title: "Test cases generated!",
+          description: `Successfully generated ${response.data.length} compliant test cases.`,
+        });
+      } else {
+        toast({
+          title: "Generation failed",
+          description: response.error || "Failed to generate test cases",
+          variant: "destructive",
+        });
+      }
+    } catch (error) {
       toast({
-        title: "Test cases generated!",
-        description: `Successfully generated ${mockTestCases.length} compliant test cases.`,
+        title: "Generation failed",
+        description: "An error occurred while generating test cases",
+        variant: "destructive",
       });
-    }, 3000);
+    } finally {
+      setIsGenerating(false);
+    }
   };
 
   const exportTestCases = () => {
@@ -157,18 +130,35 @@ export const TestCaseGeneration = () => {
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="document-select">Source Document (Optional)</Label>
-                <Select value={selectedDocument} onValueChange={setSelectedDocument}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a processed document" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {mockDocuments.map((doc) => (
-                      <SelectItem key={doc} value={doc}>
-                        {doc}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex space-x-2">
+                  <Select value={selectedDocument} onValueChange={setSelectedDocument}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Select a processed document" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {loadingDocuments ? (
+                        <SelectItem value="loading" disabled>Loading documents...</SelectItem>
+                      ) : documents.length > 0 ? (
+                        documents.map((doc) => (
+                          <SelectItem key={doc.id} value={doc.id}>
+                            {doc.filename}
+                          </SelectItem>
+                        ))
+                      ) : (
+                        <SelectItem value="none" disabled>No documents available</SelectItem>
+                      )}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    onClick={loadDocuments}
+                    disabled={loadingDocuments}
+                    title="Refresh documents list"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
+                </div>
               </div>
 
               <div className="flex items-center justify-between">
